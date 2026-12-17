@@ -1,0 +1,6 @@
+/* Injected at document_start only while blur is ON (registered by background.js, safe-list
+   sites excluded). Hides media before anything paints; blur.js takes over and sets
+   data-jpd-ready, which turns this rule off. */
+html:not([data-jpd-ready]) :is(img, image, video, iframe, canvas, embed, object, [style*="url"], [src*="http"], [preview*=".mp4"]) {
+  filter: blur(12px) !important;
+}

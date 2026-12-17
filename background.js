@@ -9,7 +9,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 });
 
 // ---------- Blur ----------
-const BLUR_DEFAULTS = { enabled: false, blurAmount: 10, isGrayscale: false, unblurOnCtrlHover: true, safeSites: [] };
+const BLUR_DEFAULTS = {
+  enabled: false, blurAmount: 10, isGrayscale: false, unblurOnCtrlHover: true,
+  safeSites: [], textLangs: [], blurSvg: false,
+};
 
 async function getBlur() {
   const { blur } = await chrome.storage.local.get("blur");
@@ -42,18 +45,65 @@ const refreshIcon = async (force = false) => updateIcon((await getBlur()).enable
 // Sync the icon whenever the service worker wakes, so it can never get stuck on the wrong color
 refreshIcon(true);
 
+// ---------- No-flash early blur ----------
+// While blur is on, blur-early.css is injected at document_start (before anything paints) on every
+// site except the safe list. blur.js then takes over with the real settings.
+const EARLY_ID = "jpd-blur-early";
+let earlyChain = Promise.resolve();
+let earlyKey = null;
+
+function syncEarlyCSS(blur, force = false) {
+  const key = JSON.stringify([!!blur.enabled, blur.safeSites || []]);
+  if (key === earlyKey && !force) return earlyChain;
+  earlyKey = key;
+  earlyChain = earlyChain.then(async () => {
+    try {
+      const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [EARLY_ID] });
+      if (existing.length) await chrome.scripting.unregisterContentScripts({ ids: [EARLY_ID] });
+      if (!blur.enabled) return;
+      const script = {
+        id: EARLY_ID,
+        matches: ["http://*/*", "https://*/*"],
+        css: ["blur-early.css"],
+        runAt: "document_start",
+        allFrames: true,
+        matchOriginAsFallback: true,
+        persistAcrossSessions: true,
+      };
+      const exclude = (blur.safeSites || []).map((s) => `*://*.${s}/*`); // also matches the bare domain
+      try {
+        await chrome.scripting.registerContentScripts([{ ...script, ...(exclude.length && { excludeMatches: exclude }) }]);
+      } catch (err) {
+        // e.g. a safe-list entry that isn't a valid match pattern: still avoid the flash elsewhere
+        console.warn("early CSS with excludes failed, retrying without:", err);
+        await chrome.scripting.registerContentScripts([script]);
+      }
+    } catch (err) {
+      console.error("syncEarlyCSS failed:", err);
+    }
+  });
+  return earlyChain;
+}
+
 chrome.runtime.onInstalled.addListener(async () => {
   const blur = await getBlur(); // keeps existing settings on update
   await chrome.storage.local.set({ blur });
   updateIcon(blur.enabled, true);
+  syncEarlyCSS(blur, true);
 });
 
-chrome.runtime.onStartup.addListener(() => refreshIcon(true));
+chrome.runtime.onStartup.addListener(async () => {
+  refreshIcon(true);
+  syncEarlyCSS(await getBlur(), true);
+});
 chrome.tabs.onActivated.addListener(() => refreshIcon());
 chrome.windows.onFocusChanged.addListener(() => refreshIcon());
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && changes.blur) updateIcon(!!changes.blur.newValue?.enabled);
+  if (area !== "local" || !changes.blur) return;
+  const blur = { ...BLUR_DEFAULTS, ...changes.blur.newValue };
+  updateIcon(blur.enabled);
+  syncEarlyCSS(blur);
 });
 
 // Alt+L (see "commands" in manifest.json)

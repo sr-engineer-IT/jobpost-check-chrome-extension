@@ -1,5 +1,19 @@
 const MAX_BLUR = 20;
-const DEFAULTS = { enabled: false, blurAmount: 10, isGrayscale: false, unblurOnCtrlHover: true, safeSites: [] };
+const DEFAULTS = { enabled: false, blurAmount: 10, isGrayscale: false, unblurOnCtrlHover: true, safeSites: [], textLangs: [], blurSvg: false };
+
+// Keys must match SCRIPTS in blur.js
+const LANGS = [
+  { key: "english", name: "English", sample: "Abc" },
+  { key: "chinese", name: "Chinese", sample: "中文" },
+  { key: "japanese", name: "Japanese", sample: "かな" },
+  { key: "korean", name: "Korean", sample: "123" },
+  { key: "arabic", name: "Arabic", sample: "عربي" },
+  { key: "cyrillic", name: "Cyrillic", sample: "Рус" },
+  { key: "hindi", name: "Hindi", sample: "हिन्दी" },
+  { key: "thai", name: "Thai", sample: "ไทย" },
+  { key: "hebrew", name: "Hebrew", sample: "עברית" },
+  { key: "greek", name: "Greek", sample: "Ελλ" },
+];
 
 const $ = (id) => document.getElementById(id);
 let state = { ...DEFAULTS };
@@ -39,9 +53,51 @@ function render() {
   $("blurOut").value = `${percent(state.blurAmount)}%`;
   $("isGrayscale").checked = !!state.isGrayscale;
   $("unblurOnCtrlHover").checked = !!state.unblurOnCtrlHover;
+  $("blurSvg").checked = !!state.blurSvg;
   renderPreview();
   renderSite();
+  renderLangs();
 }
+
+function buildLangGrid() {
+  $("langGrid").innerHTML = LANGS.map((l) => `
+    <label class="lang">
+      <input type="checkbox" value="${l.key}">
+      <span class="lang-box"><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg></span>
+      <span class="lang-name">${l.name}</span>
+      <span class="lang-sample">${l.sample}</span>
+    </label>`).join("");
+  $("langGrid").addEventListener("change", () => {
+    const textLangs = [...$("langGrid").querySelectorAll("input:checked")].map((i) => i.value);
+    save({ textLangs });
+  });
+  $("langsClear").addEventListener("click", () => save({ textLangs: [] }));
+}
+
+function renderLangs() {
+  const selected = new Set(state.textLangs || []);
+  $("langGrid").querySelectorAll("input").forEach((i) => (i.checked = selected.has(i.value)));
+  const names = LANGS.filter((l) => selected.has(l.key)).map((l) => l.name);
+  $("langsSummary").textContent = names.length
+    ? `${names.length} selected`
+    : "Pick languages you don't want to see";
+  $("langsClear").hidden = names.length === 0;
+  $("settingsDot").hidden = names.length === 0;
+  $("settingsDot").textContent = names.length;
+}
+
+// ---------- Views ----------
+function showSettings(open) {
+  $("mainView").hidden = open;
+  $("settingsView").hidden = !open;
+}
+$("openSettings").addEventListener("click", () => showSettings(true));
+$("closeSettings").addEventListener("click", () => showSettings(false));
+addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("settingsView").hidden) { e.preventDefault(); showSettings(false); }
+});
+
+buildLangGrid();
 
 function renderSite() {
   const btn = $("siteBtn");
@@ -75,6 +131,7 @@ $("blurRange").addEventListener("input", (e) => {
 $("blurRange").addEventListener("change", (e) => save({ blurAmount: Number(e.target.value) }));
 $("isGrayscale").addEventListener("change", (e) => save({ isGrayscale: e.target.checked }));
 $("unblurOnCtrlHover").addEventListener("change", (e) => save({ unblurOnCtrlHover: e.target.checked }));
+$("blurSvg").addEventListener("change", (e) => save({ blurSvg: e.target.checked }));
 
 $("siteBtn").addEventListener("click", () => {
   if (!currentHost) return;

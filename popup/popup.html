@@ -7,6 +7,7 @@
 </head>
 <body>
   <main class="app" id="app">
+  <div class="view" id="mainView">
 
     <header class="top">
       <div class="brand">
@@ -16,7 +17,16 @@
           <p>Blur images &amp; videos</p>
         </div>
       </div>
-      <span class="status"><i></i><span id="statusText">Off</span></span>
+      <div class="top-actions">
+        <span class="status"><i></i><span id="statusText">Off</span></span>
+        <button class="icon-btn" id="openSettings" title="Settings" aria-label="Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>
+          </svg>
+          <span class="dot" id="settingsDot" hidden></span>
+        </button>
+      </div>
     </header>
 
     <section class="preview" id="preview" title="Hold Ctrl and hover to peek">
@@ -107,6 +117,55 @@
       </div>
       <button class="link" id="editKeys">Change shortcut</button>
     </footer>
+  </div>
+
+  <div class="view" id="settingsView" hidden>
+    <header class="bar">
+      <button class="icon-btn" id="closeSettings" title="Back" aria-label="Back">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <div>
+        <h1>Settings</h1>
+        <p>Media &amp; languages</p>
+      </div>
+    </header>
+
+    <section class="panel media-card">
+      <label class="option">
+        <span class="option-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 17l5-6 4 4 3-3 6 5"/><rect x="3" y="4" width="18" height="16" rx="3"/>
+          </svg>
+        </span>
+        <span class="option-text">
+          <strong>Blur SVG graphics</strong>
+          <small>Illustrations &amp; charts. Also blurs icons and logos</small>
+        </span>
+        <input type="checkbox" class="toggle" id="blurSvg">
+      </label>
+    </section>
+
+    <section class="langs" id="langsCard">
+      <div class="langs-head">
+        <span class="option-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 5h9M8.5 3v2M6 5c0 4 3 7 6 8M11 5c0 4-3 8-7 9"/><path d="M13 21l4-9 4 9M14.5 18h5"/>
+          </svg>
+        </span>
+        <span class="option-text">
+          <strong>Blur text in</strong>
+          <small id="langsSummary">Pick languages you don't want to see</small>
+        </span>
+        <button class="link" id="langsClear" hidden>Clear</button>
+      </div>
+      <div class="lang-grid" id="langGrid"></div>
+    </section>
+
+    <p class="note">
+      Text in the languages you tick is blurred on every site, all the time. Turning blur off,
+      Ctrl + hover and the safe list don't reveal it. Untick a language to see it again.
+    </p>
+  </div>
 
   </main>
   <script src="popup.js"></script>

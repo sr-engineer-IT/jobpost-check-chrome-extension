@@ -1,9 +1,13 @@
 {
   "manifest_version": 3,
   "name": "Job Post Date",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Shows when a job was posted on Ashby, BambooHR, Greenhouse, Lever, Workday, Workable and Rippling job pages, and blurs images & videos (Alt+L to toggle, Ctrl+hover to peek).",
-  "permissions": ["storage", "activeTab"],
+  "permissions": [
+    "storage",
+    "activeTab",
+    "scripting"
+  ],
   "background": {
     "service_worker": "background.js"
   },
@@ -25,7 +29,9 @@
   },
   "commands": {
     "toggle-blur": {
-      "suggested_key": { "default": "Alt+L" },
+      "suggested_key": {
+        "default": "Alt+L"
+      },
       "description": "Turn image/video blur on or off"
     }
   },
@@ -37,7 +43,9 @@
     "https://*.myworkdayjobs.com/*",
     "https://*.myworkdaysite.com/*",
     "https://*.workable.com/*",
-    "https://ats.rippling.com/*"
+    "https://ats.rippling.com/*",
+    "http://*/*",
+    "https://*/*"
   ],
   "content_scripts": [
     {
@@ -51,14 +59,35 @@
         "https://*.workable.com/*",
         "https://ats.rippling.com/*"
       ],
-      "js": ["content.js"],
+      "js": [
+        "content.js"
+      ],
       "run_at": "document_idle"
     },
     {
-      "matches": ["http://*/*", "https://*/*"],
-      "js": ["blur.js"],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "shadow.js"
+      ],
       "run_at": "document_start",
-      "all_frames": true
+      "all_frames": true,
+      "match_origin_as_fallback": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "blur.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_origin_as_fallback": true
     }
   ]
 }
