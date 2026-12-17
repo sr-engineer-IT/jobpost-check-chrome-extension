@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="popup.css">
+  <title>Blur</title>
+</head>
+<body>
+  <main class="app" id="app">
+
+    <header class="top">
+      <div class="brand">
+        <img class="logo" src="../images/icon-on-48.png" alt="">
+        <div>
+          <h1>Veil</h1>
+          <p>Blur images &amp; videos</p>
+        </div>
+      </div>
+      <span class="status"><i></i><span id="statusText">Off</span></span>
+    </header>
+
+    <section class="preview" id="preview" title="Hold Ctrl and hover to peek">
+      <div class="scene" id="scene">
+        <div class="sun"></div>
+        <div class="cloud c1"></div>
+        <div class="cloud c2"></div>
+        <div class="mtn back"></div>
+        <div class="mtn front"></div>
+        <div class="lake"></div>
+      </div>
+      <div class="preview-tag" id="previewTag">Preview</div>
+    </section>
+
+    <button class="power" id="power" role="switch" aria-checked="false">
+      <span class="power-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/>
+        </svg>
+      </span>
+      <span class="power-text">
+        <strong id="powerTitle">Blur is off</strong>
+        <small>Click here or press <span class="inline-keys" id="toggleKeyInline"></span></small>
+      </span>
+      <span class="switch" aria-hidden="true"><span class="knob"></span></span>
+    </button>
+
+    <section class="site" id="site">
+      <div class="site-info">
+        <span class="site-avatar" id="siteAvatar">?</span>
+        <span class="site-text">
+          <strong id="siteHost">This site</strong>
+          <small id="siteStatus">Checking…</small>
+        </span>
+        <span class="site-badge" id="siteBadge">Safe</span>
+      </div>
+      <button class="site-btn" id="siteBtn" disabled>
+        <svg class="ic-add" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>
+        </svg>
+        <svg class="ic-remove" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9.5 9.5l5 5M14.5 9.5l-5 5"/>
+        </svg>
+        <span id="siteBtnText">Add site to your safe list</span>
+      </button>
+    </section>
+
+    <section class="panel" id="panel">
+      <div class="field">
+        <div class="field-head">
+          <label for="blurRange">Intensity</label>
+          <output id="blurOut">50%</output>
+        </div>
+        <input type="range" min="1" max="20" value="10" id="blurRange">
+      </div>
+
+      <label class="option">
+        <span class="option-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 3l14 9-6 1.5L10 20z"/>
+          </svg>
+        </span>
+        <span class="option-text">
+          <strong>Ctrl + hover to peek</strong>
+          <small>Hold Ctrl and point at media to reveal it</small>
+        </span>
+        <input type="checkbox" class="toggle" id="unblurOnCtrlHover">
+      </label>
+
+      <label class="option">
+        <span class="option-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="12" cy="12" r="9"/><path d="M12 3v18" /><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>
+          </svg>
+        </span>
+        <span class="option-text">
+          <strong>Grayscale</strong>
+          <small>Drain the color out as well</small>
+        </span>
+        <input type="checkbox" class="toggle" id="isGrayscale">
+      </label>
+    </section>
+
+    <footer class="foot">
+      <div class="shortcuts">
+        <span><span class="inline-keys" id="toggleKeyFoot"></span> on / off</span>
+        <span><kbd>Ctrl</kbd> + hover peek</span>
+      </div>
+      <button class="link" id="editKeys">Change shortcut</button>
+    </footer>
+
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>

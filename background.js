@@ -7,3 +7,59 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     .catch((err) => sendResponse({ ok: false, error: String(err) }));
   return true; // keep the channel open for the async response
 });
+
+// ---------- Blur ----------
+const BLUR_DEFAULTS = { enabled: false, blurAmount: 10, isGrayscale: false, unblurOnCtrlHover: true, safeSites: [] };
+
+async function getBlur() {
+  const { blur } = await chrome.storage.local.get("blur");
+  return { ...BLUR_DEFAULTS, ...blur };
+}
+
+// Toolbar icon: colorful when blur is ON, grey when OFF.
+let lastIcon = null;
+async function updateIcon(enabled, force = false) {
+  const c = enabled ? "on" : "off";
+  if (c === lastIcon && !force) return;
+  try {
+    await chrome.action.setIcon({
+      path: {
+        16: `/images/icon-${c}-16.png`,
+        32: `/images/icon-${c}-32.png`,
+        48: `/images/icon-${c}-48.png`,
+        128: `/images/icon-${c}-128.png`,
+      },
+    });
+    await chrome.action.setTitle({ title: enabled ? "Blur is ON (Alt+L to turn off)" : "Blur is OFF (Alt+L to turn on)" });
+    lastIcon = c;
+  } catch (err) {
+    console.error("setIcon failed:", err);
+  }
+}
+
+const refreshIcon = async (force = false) => updateIcon((await getBlur()).enabled, force);
+
+// Sync the icon whenever the service worker wakes, so it can never get stuck on the wrong color
+refreshIcon(true);
+
+chrome.runtime.onInstalled.addListener(async () => {
+  const blur = await getBlur(); // keeps existing settings on update
+  await chrome.storage.local.set({ blur });
+  updateIcon(blur.enabled, true);
+});
+
+chrome.runtime.onStartup.addListener(() => refreshIcon(true));
+chrome.tabs.onActivated.addListener(() => refreshIcon());
+chrome.windows.onFocusChanged.addListener(() => refreshIcon());
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes.blur) updateIcon(!!changes.blur.newValue?.enabled);
+});
+
+// Alt+L (see "commands" in manifest.json)
+chrome.commands.onCommand.addListener(async (command) => {
+  if (command !== "toggle-blur") return;
+  const blur = await getBlur();
+  blur.enabled = !blur.enabled;
+  await chrome.storage.local.set({ blur });
+});

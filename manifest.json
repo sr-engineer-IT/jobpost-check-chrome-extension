@@ -1,10 +1,33 @@
 {
   "manifest_version": 3,
   "name": "Job Post Date",
-  "version": "1.0.0",
-  "description": "Shows when a job was posted on Ashby, BambooHR, Greenhouse, Lever, Workday, Workable and Rippling job pages.",
+  "version": "1.1.0",
+  "description": "Shows when a job was posted on Ashby, BambooHR, Greenhouse, Lever, Workday, Workable and Rippling job pages, and blurs images & videos (Alt+L to toggle, Ctrl+hover to peek).",
+  "permissions": ["storage", "activeTab"],
   "background": {
     "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_title": "Blur images & videos (Alt+L)",
+    "default_icon": {
+      "16": "images/icon-off-16.png",
+      "32": "images/icon-off-32.png",
+      "48": "images/icon-off-48.png",
+      "128": "images/icon-off-128.png"
+    }
+  },
+  "icons": {
+    "16": "images/icon-on-16.png",
+    "32": "images/icon-on-32.png",
+    "48": "images/icon-on-48.png",
+    "128": "images/icon-on-128.png"
+  },
+  "commands": {
+    "toggle-blur": {
+      "suggested_key": { "default": "Alt+L" },
+      "description": "Turn image/video blur on or off"
+    }
   },
   "host_permissions": [
     "https://*.ashbyhq.com/*",
@@ -30,6 +53,12 @@
       ],
       "js": ["content.js"],
       "run_at": "document_idle"
+    },
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["blur.js"],
+      "run_at": "document_start",
+      "all_frames": true
     }
   ]
 }
