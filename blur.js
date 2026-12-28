@@ -1,5 +1,5 @@
 // Blurs images & videos on every page. State lives in chrome.storage.local ("blur").
-// - Alt+L (chrome.commands, handled in background.js) toggles blur on/off.
+// - Alt+B (chrome.commands, handled in background.js) toggles blur on/off.
 // - Holding Ctrl while hovering an element shows it unblurred.
 // - Sites in the safe list (state.safeSites) are never blurred.
 // - Text written in selected languages (state.textLangs) is ALWAYS blurred: not affected by the
@@ -356,14 +356,21 @@
   addEventListener("blur", () => setCtrl(false));
   document.addEventListener("visibilitychange", () => { if (document.hidden) setCtrl(false); });
 
-  // ---------- Alt+L fallback ----------
-  // chrome.commands handles Alt+L when Chrome has it bound (it then never reaches the page).
-  // If it isn't bound (e.g. extension updated rather than freshly installed, or a non-English
+  // ---------- Alt+B (blur) / Alt+A (ad block) fallback ----------
+  // chrome.commands handles these when Chrome has them bound (they then never reach the page).
+  // If one isn't bound (e.g. extension updated rather than freshly installed, or a non-English
   // keyboard layout), catch it here. e.code = physical key, so it works on any layout.
   addEventListener("keydown", (e) => {
-    if (e.code !== "KeyL" || !e.altKey || e.ctrlKey || e.shiftKey || e.metaKey || e.repeat) return;
+    if ((e.code !== "KeyB" && e.code !== "KeyA") || !e.altKey || e.ctrlKey || e.shiftKey || e.metaKey || e.repeat) return;
     e.preventDefault();
     e.stopImmediatePropagation();
+    if (e.code === "KeyA") {
+      chrome.storage.local.get("adblock").then(({ adblock }) => {
+        // ad block is on by default (ADBLOCK_DEFAULTS in adblock/adblock.js)
+        chrome.storage.local.set({ adblock: { ...adblock, enabled: !(adblock?.enabled ?? true) } });
+      });
+      return;
+    }
     chrome.storage.local.get("blur").then(({ blur }) => {
       chrome.storage.local.set({ blur: { ...DEFAULTS, ...blur, enabled: !blur?.enabled } });
     });

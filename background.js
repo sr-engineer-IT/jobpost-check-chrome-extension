@@ -1,3 +1,5 @@
+importScripts("adblock/ewe.js", "adblock/lists.js", "adblock/adblock.js");
+
 // Fetches JSON for the content script so cross-origin job APIs aren't blocked by CORS.
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type !== "fetchJson") return;
@@ -33,17 +35,27 @@ async function updateIcon(enabled, force = false) {
         128: `/images/icon-${c}-128.png`,
       },
     });
-    await chrome.action.setTitle({ title: enabled ? "Blur is ON (Alt+L to turn off)" : "Blur is OFF (Alt+L to turn on)" });
     lastIcon = c;
   } catch (err) {
     console.error("setIcon failed:", err);
   }
 }
 
+// Tooltip shows both states; the "AD" badge means ad block is on
+async function updateLabels() {
+  const [blur, ads] = await Promise.all([getBlur(), getAdblock()]);
+  await chrome.action.setTitle({
+    title: `Blur is ${blur.enabled ? "ON" : "OFF"} (Alt+B)\nAd block is ${ads.enabled ? "ON" : "OFF"} (Alt+A)`,
+  });
+  await chrome.action.setBadgeBackgroundColor({ color: "#10b981" });
+  await chrome.action.setBadgeText({ text: ads.enabled ? "AD" : "" });
+}
+
 const refreshIcon = async (force = false) => updateIcon((await getBlur()).enabled, force);
 
 // Sync the icon whenever the service worker wakes, so it can never get stuck on the wrong color
 refreshIcon(true);
+updateLabels();
 
 // ---------- No-flash early blur ----------
 // While blur is on, blur-early.css is injected at document_start (before anything paints) on every
@@ -100,14 +112,22 @@ chrome.tabs.onActivated.addListener(() => refreshIcon());
 chrome.windows.onFocusChanged.addListener(() => refreshIcon());
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== "local" || !changes.blur) return;
+  if (area !== "local") return;
+  if (changes.blur || changes.adblock) updateLabels();
+  if (!changes.blur) return;
   const blur = { ...BLUR_DEFAULTS, ...changes.blur.newValue };
   updateIcon(blur.enabled);
   syncEarlyCSS(blur);
 });
 
-// Alt+L (see "commands" in manifest.json)
+// Alt+B and Alt+A (see "commands" in manifest.json)
 chrome.commands.onCommand.addListener(async (command) => {
+  if (command === "toggle-adblock") {
+    const adblock = await getAdblock();
+    adblock.enabled = !adblock.enabled;
+    await chrome.storage.local.set({ adblock });
+    return;
+  }
   if (command !== "toggle-blur") return;
   const blur = await getBlur();
   blur.enabled = !blur.enabled;
