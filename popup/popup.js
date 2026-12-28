@@ -149,6 +149,36 @@ $("adReload").addEventListener("click", async () => {
   window.close();
 });
 
+// ---------- Custom blur / unblur choices (right-click menu, Alt+X) ----------
+// Saved ones are in storage; the rest live in the page until it reloads (see blur.js)
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+async function countMarks() {
+  if (currentTabId === null || !currentHost) return 0;
+  const frames = await chrome.webNavigation.getAllFrames({ tabId: currentTabId }).catch(() => null) || [];
+  const counts = await Promise.all(frames.map((f) =>
+    chrome.tabs.sendMessage(currentTabId, { type: "blurCountMarks" }, { frameId: f.frameId }).catch(() => 0)));
+  return counts.reduce((sum, n) => sum + (Number(n) || 0), 0);
+}
+
+async function renderRules() {
+  const [{ blurRules = {} }, marks] = await Promise.all([chrome.storage.local.get("blurRules"), countMarks()]);
+  const here = Object.keys(blurRules[currentHost] || {}).length + marks;
+  $("siteRules").hidden = !here;
+  $("siteRulesText").textContent = `${plural(here, "custom item")} here`;
+
+  const sites = Object.values(blurRules);
+  const total = sites.reduce((sum, r) => sum + Object.keys(r).length, 0);
+  $("allRulesText").textContent = total ? `${total} saved on ${plural(sites.length, "site")}` : "Nothing saved";
+}
+
+async function resetRules(host) {
+  await chrome.runtime.sendMessage({ type: "blurResetRules", host }).catch(() => {});
+  renderRules();
+}
+$("siteRulesReset").addEventListener("click", () => currentHost && resetRules(currentHost));
+$("allRulesReset").addEventListener("click", () => resetRules(null));
+
 // ---------- Controls ----------
 $("power").addEventListener("click", () => save({ enabled: !state.enabled }));
 
@@ -194,6 +224,7 @@ chrome.commands.getAll((cmds) => {
   };
   show("toggle-blur", "Alt+B", "toggleKeyInline");
   show("toggle-adblock", "Alt+A", "adKeyInline");
+  show("toggle-element", "Alt+X", "elementKeyInline");
 });
 
 // Stay in sync if a shortcut is pressed while the popup is open
@@ -206,6 +237,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     ads = { ...AD_DEFAULTS, ...changes.adblock.newValue };
     renderAds();
   }
+  if (area === "local" && changes.blurRules) renderRules();
 });
 
 const tabReady = chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
@@ -221,6 +253,8 @@ chrome.storage.local.get("blur").then(({ blur }) => {
   state = { ...DEFAULTS, ...blur };
   render();
 });
+
+tabReady.then(renderRules);
 
 Promise.all([chrome.storage.local.get("adblock"), tabReady]).then(([{ adblock }]) => {
   ads = { ...AD_DEFAULTS, ...adblock };

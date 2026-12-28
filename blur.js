@@ -5,6 +5,9 @@
 // - Text written in selected languages (state.textLangs) is ALWAYS blurred: not affected by the
 //   on/off switch, Ctrl+hover or the safe list. Only unticking the language removes it.
 //
+// - Right-click > "Blur / unblur this" or Alt+X flips a single element ("custom rules" below).
+//   Custom blur also works while blur is off and on safe sites.
+//
 // Coverage:
 // - <img>, <video>, <iframe>, <canvas>, <embed>, <object>, SVG <image>, inline-style backgrounds
 // - background images set from stylesheets (found via getComputedStyle, tagged with BG_ATTR)
@@ -24,6 +27,7 @@
   const READY_ATTR = "data-jpd-ready";
   const BG_ATTR = "data-jpd-bg";
   const TEXT_CLASS = "jpd-blur-text";
+  const RULE_ATTR = "data-jpd-rule"; // "blur" | "clear", set by the user on one element
   const SHADOW_EVENT = "jpd-blur-shadow-css";   // -> shadow.js
   const SHADOW_HELLO = "jpd-blur-shadow-hello"; // <- shadow.js asks for current CSS
 
@@ -51,6 +55,9 @@
   let mediaOn = false;
   let textOn = false;
   let ctrlDown = false;
+  let saved = {};           // custom rules remembered for this site: { selector: "blur" | "clear" }
+  let hasMarks = false;     // whether any element got a RULE_ATTR in this page
+  let embedCleared = false; // this frame sits in an <iframe> the user unblurred
 
   // Use the top-level page's host, so iframes on a safe site are left alone too
   const pageHost = (() => {
@@ -66,14 +73,34 @@
   const selectedLangs = () => (state.textLangs || []).filter((l) => SCRIPTS[l]);
 
   // ---------- CSS ----------
+  const mediaSel = () => [...BASE_MEDIA, ...(state.blurSvg ? ["svg"] : [])].join(", ");
+  const savedSel = (rule) => Object.keys(saved).filter((s) => saved[s] === rule);
+  // Everything with the given custom rule, or "" if there is none. An element's own mark beats a
+  // saved rule. :is() is forgiving, so one bad saved selector can't break the whole stylesheet.
+  function ruleSel(rule) {
+    const other = rule === "blur" ? "clear" : "blur";
+    const list = savedSel(rule).map((s) => `${s}:not([${RULE_ATTR}="${other}"])`);
+    if (hasMarks) list.push(`[${RULE_ATTR}="${rule}"]`);
+    return list.length ? `:is(${list.join(", ")})` : "";
+  }
+
   // Selectors are relative (no html prefix) so the same text works inside shadow roots.
   function buildCSS() {
     let css = "";
+    const targets = [];
     if (mediaOn) {
-      const sel = [...BASE_MEDIA, ...(state.blurSvg ? ["svg"] : [])].join(", ");
+      const clear = ruleSel("clear");
+      // a blurred parent would blur the cleared element too, so parents are let through as well
+      targets.push(`:is(${mediaSel()})` + (clear && `:not(${clear}):not(:has(${clear}))`));
+    }
+    const custom = ruleSel("blur");
+    if (custom) targets.push(custom);
+    if (targets.length) {
       const filter = `grayscale(${state.isGrayscale ? 1 : 0}) blur(${Number(state.blurAmount) || 0}px)`;
-      css += `:is(${sel}) { filter: ${filter} !important; }\n`;
-      if (state.unblurOnCtrlHover && ctrlDown) css += `:is(${sel}):hover { filter: none !important; }\n`;
+      for (const t of targets) {
+        css += `${t} { filter: ${filter} !important; }\n`;
+        if (state.unblurOnCtrlHover && ctrlDown) css += `${t}:hover { filter: none !important; }\n`;
+      }
     }
     if (textOn) {
       // Language text: permanent, deliberately no hover/peek rule
@@ -333,9 +360,225 @@
     text.pause(() => scanText(document.body || root));
   }
 
+  // ---------- Custom rules: blur / unblur one element ----------
+  // Images, videos and embeds with a stable URL are remembered per site in chrome.storage.local
+  // ("blurRules": { host: { selector: rule } }). Anything else is marked with RULE_ATTR and lasts
+  // until reload. Incognito tabs never save, since the URLs would be a trace of the visit.
+  const incognito = !!chrome.extension?.inIncognitoContext;
+  let point = null; // last pointer position in this frame: { x, y, t }
+
+  const shadowOf = (el) => {
+    try { return chrome.dom.openOrClosedShadowRoot(el); } catch { return el.shadowRoot || null; }
+  };
+  const parentOf = (el) => el.parentElement || (el.parentNode instanceof ShadowRoot ? el.parentNode.host : null);
+  const matches = (el, sel) => !!sel && el.matches(sel);
+
+  function deepAll(sel, from = document, out = []) {
+    for (const el of from.querySelectorAll("*")) {
+      if (el.matches(sel)) out.push(el);
+      const sr = shadowOf(el);
+      if (sr) deepAll(sel, sr, out);
+    }
+    return out;
+  }
+
+  // Elements under a point, topmost first, looking inside web components
+  function stackAt(x, y, from = document, out = []) {
+    for (const el of from.elementsFromPoint(x, y)) {
+      // a shadow root also reports elements around it, including its own host
+      if (out.includes(el) || el.getRootNode() !== from) continue;
+      const sr = shadowOf(el);
+      if (sr) stackAt(x, y, sr, out);
+      if (!out.includes(el)) out.push(el);
+    }
+    return out;
+  }
+
+  const hasOwnText = (el) => [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.data.trim());
+  function isOpaque(el) {
+    const c = getComputedStyle(el).backgroundColor;
+    return c !== "transparent" && !c.startsWith("rgba(") && !c.includes("/");
+  }
+
+  const isAutoBlurred = (el) => {
+    if (!mediaOn || !matches(el, mediaSel())) return false;
+    const clear = ruleSel("clear");
+    return !clear || !(el.matches(clear) || el.querySelector(clear));
+  };
+  const isBlurred = (el) => matches(el, ruleSel("blur")) || isAutoBlurred(el);
+
+  // What the user means by "this" at a point
+  function pickTarget({ x, y }) {
+    const stack = stackAt(x, y);
+    let top = stack[0];
+    if (!top) return null;
+    while (top.classList.contains(TEXT_CLASS) && top.parentElement) top = top.parentElement;
+    while (top.ownerSVGElement && top.localName !== "image") top = top.ownerSVGElement;
+
+    // inside something the user blurred: that is what they want back
+    const custom = ruleSel("blur");
+    for (let el = top; el; el = parentOf(el)) if (matches(el, custom)) return el;
+
+    // media, also when it's under see-through layers (but not behind text or a solid panel)
+    const sel = mediaSel();
+    let covered = false;
+    for (const el of stack) {
+      if (el === root || el === document.body) break;
+      if (el.matches(sel)) return el;
+      if (hasOwnText(el) || isOpaque(el)) { covered = true; break; }
+    }
+    // media with pointer-events: none isn't in the stack; look for it next to the target
+    if (!covered) {
+      for (let el = top, i = 0; el && el !== document.body && i < 3; el = parentOf(el), i++) {
+        for (const m of el.querySelectorAll("img, video, canvas")) {
+          const r = m.getBoundingClientRect();
+          if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom && m.checkVisibility()) return m;
+        }
+      }
+    }
+    // text on top of a blurred background
+    for (let el = top; el; el = parentOf(el)) if (isAutoBlurred(el)) return el;
+
+    return top === root || top === document.body ? null : top;
+  }
+
+  // Selector that finds the same media again after a reload, or null if there's no stable URL
+  function stableSelector(el) {
+    if (incognito) return null;
+    const quote = (v) => `"${v.replace(/["\\]/g, "\\$&")}"`;
+    const ok = (v) => !!v && v.length < 2000 && /^(https?:)?\//i.test(v) && !/[\x00-\x1f]/.test(v);
+    const tag = el.localName;
+    if (!["img", "video", "iframe"].includes(tag)) return null;
+    for (const attr of tag === "video" ? ["src", "poster"] : ["src"]) {
+      const v = el.getAttribute(attr);
+      if (ok(v)) return `${tag}[${attr}=${quote(v)}]`;
+    }
+    const source = tag === "video" && el.querySelector(":scope > source[src]")?.getAttribute("src");
+    return ok(source) ? `video:has(> source[src=${quote(source)}])` : null;
+  }
+
+  function mark(el, rule) {
+    if (rule) {
+      el.setAttribute(RULE_ATTR, rule);
+      hasMarks = true;
+    } else el.removeAttribute(RULE_ATTR);
+  }
+
+  async function toggleElement(el) {
+    const want = isBlurred(el) ? "clear" : "blur";
+    const auto = mediaOn && matches(el, mediaSel()) ? "blur" : "clear"; // without custom rules
+    const next = { ...saved };
+
+    if (want === "blur") {
+      // unblurred items inside would keep this one clear
+      if (hasMarks) el.querySelectorAll(`[${RULE_ATTR}="clear"]`).forEach((c) => mark(c, null));
+      if (!incognito) for (const s of savedSel("clear")) if (el.querySelector(s)) delete next[s];
+    }
+
+    const key = stableSelector(el);
+    const known = Object.keys(saved).filter((s) => el.matches(s));
+    if (key) {
+      mark(el, null);
+      known.forEach((s) => delete next[s]);
+      if (want !== auto) next[key] = want;
+    } else {
+      mark(el, want === (known.length ? saved[known[0]] : auto) ? null : want);
+    }
+
+    const changed = JSON.stringify(next) !== JSON.stringify(saved);
+    saved = next;
+    render();
+    if (!changed) return;
+    const { blurRules = {} } = await chrome.storage.local.get("blurRules");
+    if (Object.keys(next).length) blurRules[pageHost] = next;
+    else delete blurRules[pageHost];
+    await chrome.storage.local.set({ blurRules });
+  }
+
+  // An <iframe> is blurred by the page around it, so a click inside is matched to that <iframe>.
+  // Chrome can't map a frame id to its element, so background.js hands the inner frame a one-time
+  // token, the frame posts it to its parent, and the sender window tells which <iframe> it is.
+  const TOKEN_KEY = "jpdFrameToken";
+  const hails = new Map(); // token -> sender window
+  const waiting = new Map(); // token -> resolve
+  addEventListener("message", (e) => {
+    const token = e.data?.[TOKEN_KEY];
+    if (typeof token !== "string") return;
+    e.stopImmediatePropagation(); // not for the page
+    if (waiting.has(token)) return waiting.get(token)(e.source);
+    hails.set(token, e.source); // arrived before the request did
+    if (hails.size > 50) hails.delete(hails.keys().next().value);
+  }, true);
+
+  async function embedFor(token) {
+    const win = hails.get(token) || await new Promise((resolve) => {
+      waiting.set(token, resolve);
+      setTimeout(resolve, 1000, null);
+    });
+    hails.delete(token);
+    waiting.delete(token);
+    return win ? deepAll("iframe, frame, object").find((el) => el.contentWindow === win) : null;
+  }
+  const isCleared = (el) => mediaOn && matches(el, ruleSel("clear"));
+
+  // Frames inside an unblurred embed stop blurring their own media. Blurred until told otherwise.
+  async function checkEmbed() {
+    if (window === top) return;
+    const cleared = !!state.enabled && !isSafe(state.safeSites) &&
+      !!(await chrome.runtime.sendMessage({ type: "blurEmbedCleared" }).catch(() => false));
+    if (cleared === embedCleared) return;
+    embedCleared = cleared;
+    apply();
+  }
+
+  // Requests from background.js
+  const handlers = {
+    blurPointer: () => point?.t || 0,
+    blurToggleAt: async () => {
+      const el = point && pickTarget(point);
+      if (el) await toggleElement(el);
+    },
+    // Embeds act as one unit while they are blurred or were unblurred by the user
+    blurToggleEmbed: async ({ token }) => {
+      const el = await embedFor(token);
+      if (!el || !(isBlurred(el) || isCleared(el))) return false;
+      await toggleElement(el);
+      return true;
+    },
+    // Without a token: answers only if it's the same for every embed here, else "which"
+    blurIsEmbedCleared: async ({ token }) => {
+      if (!mediaOn || !ruleSel("clear")) return embedCleared;
+      if (!token) return "which";
+      const el = await embedFor(token);
+      return !!el && isCleared(el);
+    },
+    blurSendToken: ({ token }) => { parent.postMessage({ [TOKEN_KEY]: token }, "*"); },
+    blurRecheck: () => checkEmbed(),
+    blurCountMarks: () => (hasMarks ? deepAll(`[${RULE_ATTR}]`).length : 0),
+    blurResetMarks: ({ host }) => {
+      if (host && host !== pageHost) return;
+      if (hasMarks) deepAll(`[${RULE_ATTR}]`).forEach((el) => mark(el, null));
+      hasMarks = false;
+      render();
+    },
+  };
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    const handler = Object.hasOwn(handlers, msg?.type) && handlers[msg.type];
+    if (!handler) return;
+    Promise.resolve(handler(msg)).then(sendResponse, (err) => {
+      console.error("Blur:", err);
+      sendResponse(null);
+    });
+    return true;
+  });
+
+  const trackPoint = (e) => { point = { x: e.clientX, y: e.clientY, t: Date.now() }; };
+  addEventListener("mousemove", trackPoint, { capture: true, passive: true });
+  addEventListener("contextmenu", trackPoint, { capture: true, passive: true });
+
   // ---------- Apply state ----------
   function apply() {
-    mediaOn = !!state.enabled && !isSafe(state.safeSites);
+    mediaOn = !!state.enabled && !isSafe(state.safeSites) && !embedCleared;
     textOn = selectedLangs().length > 0; // ignores the on/off switch and the safe list
     render();
     syncText();
@@ -346,7 +589,7 @@
   const setCtrl = (v) => {
     if (v === ctrlDown) return;
     ctrlDown = v;
-    if (mediaOn && state.unblurOnCtrlHover) render();
+    if (state.unblurOnCtrlHover && (mediaOn || ruleSel("blur"))) render();
   };
   const opts = { capture: true, passive: true };
   addEventListener("keydown", (e) => { if (e.key === "Control") setCtrl(true); }, opts);
@@ -356,14 +599,18 @@
   addEventListener("blur", () => setCtrl(false));
   document.addEventListener("visibilitychange", () => { if (document.hidden) setCtrl(false); });
 
-  // ---------- Alt+B (blur) / Alt+A (ad block) fallback ----------
+  // ---------- Alt+B (blur) / Alt+A (ad block) / Alt+X (one element) fallback ----------
   // chrome.commands handles these when Chrome has them bound (they then never reach the page).
   // If one isn't bound (e.g. extension updated rather than freshly installed, or a non-English
   // keyboard layout), catch it here. e.code = physical key, so it works on any layout.
   addEventListener("keydown", (e) => {
-    if ((e.code !== "KeyB" && e.code !== "KeyA") || !e.altKey || e.ctrlKey || e.shiftKey || e.metaKey || e.repeat) return;
+    if (!["KeyB", "KeyA", "KeyX"].includes(e.code) || !e.altKey || e.ctrlKey || e.shiftKey || e.metaKey || e.repeat) return;
     e.preventDefault();
     e.stopImmediatePropagation();
+    if (e.code === "KeyX") {
+      chrome.runtime.sendMessage({ type: "blurToggleHovered" }).catch(() => {});
+      return;
+    }
     if (e.code === "KeyA") {
       chrome.storage.local.get("adblock").then(({ adblock }) => {
         // ad block is on by default (ADBLOCK_DEFAULTS in adblock/adblock.js)
@@ -377,14 +624,18 @@
   }, true);
 
   // ---------- State ----------
-  chrome.storage.local.get("blur").then(({ blur }) => {
+  chrome.storage.local.get(["blur", "blurRules"]).then(({ blur, blurRules }) => {
     state = { ...DEFAULTS, ...blur };
+    saved = blurRules?.[pageHost] || {};
     apply();
+    checkEmbed();
   });
 
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== "local" || !changes.blur) return;
-    state = { ...DEFAULTS, ...changes.blur.newValue };
+    if (area !== "local" || !(changes.blur || changes.blurRules)) return;
+    if (changes.blur) state = { ...DEFAULTS, ...changes.blur.newValue };
+    if (changes.blurRules) saved = changes.blurRules.newValue?.[pageHost] || {};
     apply();
+    setTimeout(checkEmbed, 100); // let the page around this frame take the change in first
   });
 })();

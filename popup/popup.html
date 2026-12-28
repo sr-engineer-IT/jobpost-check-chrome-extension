@@ -96,6 +96,10 @@
           <span id="adSiteBtnText">Allow ads here</span>
         </button>
       </div>
+      <div class="rules" id="siteRules" hidden>
+        <span id="siteRulesText"></span>
+        <button class="link" id="siteRulesReset" title="Undo your blur / unblur choices on this site">Reset this site</button>
+      </div>
     </section>
 
     <section class="panel" id="panel">
@@ -136,7 +140,7 @@
 
     <footer class="foot">
       <div class="shortcuts">
-        <span><kbd>Ctrl</kbd> + hover to peek</span>
+        <span title="Or right-click it and choose &quot;Blur / unblur this&quot;"><span class="inline-keys" id="elementKeyInline"></span> blur / unblur one item</span>
       </div>
       <button class="link" id="editKeys">Change shortcuts</button>
     </footer>
@@ -166,6 +170,18 @@
         </span>
         <input type="checkbox" class="toggle" id="blurSvg">
       </label>
+      <div class="option static">
+        <span class="option-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 5v5h5"/><path d="M4.6 10a8 8 0 1 1-.4 4"/>
+          </svg>
+        </span>
+        <span class="option-text">
+          <strong>Custom items</strong>
+          <small id="allRulesText">Nothing saved</small>
+        </span>
+        <button class="link" id="allRulesReset">Reset all sites</button>
+      </div>
     </section>
 
     <section class="langs" id="langsCard">
