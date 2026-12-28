@@ -100,26 +100,54 @@ addEventListener("keydown", (e) => {
 buildLangGrid();
 
 function renderSite() {
-  const btn = $("siteBtn");
-  if (!currentHost) {
-    $("site").classList.remove("safe");
-    $("siteAvatar").textContent = "–";
-    $("siteHost").textContent = "This page";
-    $("siteStatus").textContent = "Safe list isn't available on this page";
-    $("siteBtnText").textContent = "Add site to your safe list";
-    btn.disabled = true;
-    return;
-  }
-  const safe = isSafeHost(currentHost, state.safeSites);
-  $("site").classList.toggle("safe", safe);
-  $("siteAvatar").textContent = currentHost[0];
-  $("siteHost").textContent = currentHost;
-  $("siteStatus").textContent = safe
-    ? "Safe site: never blurred here"
-    : state.enabled ? "Images & videos are blurred here" : "Will be blurred when blur is on";
-  $("siteBtnText").textContent = safe ? "Remove site from your safe list" : "Add site to your safe list";
-  btn.disabled = false;
+  const blurSafe = isSafeHost(currentHost, state.safeSites);
+  const adSafe = isSafeHost(currentHost, ads.safeSites);
+  $("site").classList.toggle("safe", blurSafe || adSafe);
+  $("siteBtn").classList.toggle("safe", blurSafe);
+  $("adSiteBtn").classList.toggle("safe", adSafe);
+  $("siteBtnText").textContent = blurSafe ? "Blur here again" : "Don't blur here";
+  $("adSiteBtnText").textContent = adSafe ? "Block ads again" : "Allow ads here";
+  $("siteBtn").title = blurSafe ? "Remove site from your blur safe list" : "Add site to your blur safe list";
+  $("adSiteBtn").title = adSafe ? "Remove site from your ad block safe list" : "Add site to your ad block safe list";
+  $("siteBtn").disabled = $("adSiteBtn").disabled = !currentHost;
+  $("siteAvatar").textContent = currentHost ? currentHost[0] : "–";
+  $("siteHost").textContent = currentHost || "This page";
+  $("siteStatus").textContent = !currentHost
+    ? "Safe list isn't available on this page"
+    : blurSafe && adSafe ? "Safe site for blur and ads"
+    : blurSafe ? "Safe site for blur"
+    : adSafe ? "Safe site for ads"
+    : "Not on a safe list";
 }
+
+// ---------- Ad block ----------
+const AD_DEFAULTS = { enabled: true, safeSites: [] }; // same as adblock/adblock.js
+let ads = { ...AD_DEFAULTS };
+let currentTabId = null;
+let adsAtOpen = null; // whether ads were blocked on this site when the popup opened
+
+const adsBlockedHere = () => !!ads.enabled && !isSafeHost(currentHost, ads.safeSites);
+
+async function saveAds(patch) {
+  const { adblock } = await chrome.storage.local.get("adblock");
+  ads = { ...AD_DEFAULTS, ...adblock, ...patch };
+  renderAds();
+  await chrome.storage.local.set({ adblock: ads });
+}
+
+function renderAds() {
+  $("adPower").setAttribute("aria-checked", String(!!ads.enabled));
+  $("adPowerTitle").textContent = ads.enabled ? "Ad block is on" : "Ad block is off";
+  $("adReload").hidden = !currentHost || adsAtOpen === null || adsAtOpen === adsBlockedHere();
+  renderSite();
+}
+
+$("adPower").addEventListener("click", () => saveAds({ enabled: !ads.enabled }));
+$("adSiteBtn").addEventListener("click", () => currentHost && saveAds({ safeSites: toggleHost(ads.safeSites) }));
+$("adReload").addEventListener("click", async () => {
+  await chrome.runtime.sendMessage({ type: "adblockReloadTab", tabId: currentTabId }).catch(() => {});
+  window.close();
+});
 
 // ---------- Controls ----------
 $("power").addEventListener("click", () => save({ enabled: !state.enabled }));
@@ -133,14 +161,12 @@ $("isGrayscale").addEventListener("change", (e) => save({ isGrayscale: e.target.
 $("unblurOnCtrlHover").addEventListener("change", (e) => save({ unblurOnCtrlHover: e.target.checked }));
 $("blurSvg").addEventListener("change", (e) => save({ blurSvg: e.target.checked }));
 
-$("siteBtn").addEventListener("click", () => {
-  if (!currentHost) return;
-  const sites = state.safeSites || [];
-  const safeSites = isSafeHost(currentHost, sites)
+// Add the current site to a safe list, or take it (and any parent entry covering it) off
+const toggleHost = (sites = []) =>
+  isSafeHost(currentHost, sites)
     ? sites.filter((s) => !(currentHost === s || currentHost.endsWith("." + s)))
     : [...sites, currentHost];
-  save({ safeSites });
-});
+$("siteBtn").addEventListener("click", () => currentHost && save({ safeSites: toggleHost(state.safeSites) }));
 
 $("editKeys").addEventListener("click", () => chrome.tabs.create({ url: "chrome://extensions/shortcuts" }));
 
@@ -148,37 +174,42 @@ $("editKeys").addEventListener("click", () => chrome.tabs.create({ url: "chrome:
 $("preview").addEventListener("mouseenter", () => { hoveringPreview = true; renderPreview(); });
 $("preview").addEventListener("mouseleave", () => { hoveringPreview = false; renderPreview(); });
 addEventListener("keydown", (e) => { if (e.key === "Control") { ctrlDown = true; renderPreview(); } });
-// Alt+L also works while the popup has focus (any keyboard layout)
+// Alt+B / Alt+A also work while the popup has focus (any keyboard layout)
 addEventListener("keydown", (e) => {
-  if (e.code === "KeyL" && e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey && !e.repeat) {
-    e.preventDefault();
-    save({ enabled: !state.enabled });
-  }
+  if (!e.altKey || e.ctrlKey || e.shiftKey || e.metaKey || e.repeat) return;
+  if (e.code === "KeyB") { e.preventDefault(); save({ enabled: !state.enabled }); }
+  if (e.code === "KeyA") { e.preventDefault(); saveAds({ enabled: !ads.enabled }); }
 });
 addEventListener("keyup", (e) => { if (e.key === "Control") { ctrlDown = false; renderPreview(); } });
 addEventListener("mousemove", (e) => { if (e.ctrlKey !== ctrlDown) { ctrlDown = e.ctrlKey; renderPreview(); } });
 
 // ---------- Shortcut label (reflects the user's actual binding) ----------
+// Without a Chrome binding, the fallback handlers in blur.js/popup.js cover the default keys
 function keysHTML(shortcut) {
-  shortcut ||= "Alt+L"; // fallback handler in blur.js/popup.js covers it when Chrome has no binding
   return shortcut.split("+").map((k) => `<kbd>${k}</kbd>`).join("");
 }
 chrome.commands.getAll((cmds) => {
-  const cmd = cmds.find((c) => c.name === "toggle-blur");
-  const html = keysHTML(cmd?.shortcut);
-  $("toggleKeyInline").innerHTML = html;
-  $("toggleKeyFoot").innerHTML = html;
+  const show = (name, fallback, id) => {
+    $(id).innerHTML = keysHTML(cmds.find((c) => c.name === name)?.shortcut || fallback);
+  };
+  show("toggle-blur", "Alt+B", "toggleKeyInline");
+  show("toggle-adblock", "Alt+A", "adKeyInline");
 });
 
-// Stay in sync if Alt+L is pressed while the popup is open
+// Stay in sync if a shortcut is pressed while the popup is open
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes.blur) {
     state = { ...DEFAULTS, ...changes.blur.newValue };
     render();
   }
+  if (area === "local" && changes.adblock) {
+    ads = { ...AD_DEFAULTS, ...changes.adblock.newValue };
+    renderAds();
+  }
 });
 
-chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
+const tabReady = chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
+  currentTabId = tab?.id ?? null;
   try {
     const u = new URL(tab?.url || "");
     if (u.protocol === "http:" || u.protocol === "https:") currentHost = u.hostname.replace(/^www\./, "");
@@ -189,4 +220,10 @@ chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
 chrome.storage.local.get("blur").then(({ blur }) => {
   state = { ...DEFAULTS, ...blur };
   render();
+});
+
+Promise.all([chrome.storage.local.get("adblock"), tabReady]).then(([{ adblock }]) => {
+  ads = { ...AD_DEFAULTS, ...adblock };
+  adsAtOpen = adsBlockedHere();
+  renderAds();
 });

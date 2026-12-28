@@ -1,19 +1,23 @@
 {
   "manifest_version": 3,
   "name": "Job Post Date",
-  "version": "1.2.0",
-  "description": "Shows when a job was posted on Ashby, BambooHR, Greenhouse, Lever, Workday, Workable and Rippling job pages, and blurs images & videos (Alt+L to toggle, Ctrl+hover to peek).",
+  "version": "1.3.0",
+  "description": "Shows when a job was posted on popular job sites, blurs images & videos (Alt+B) and blocks ads (Alt+A).",
   "permissions": [
     "storage",
     "activeTab",
-    "scripting"
+    "scripting",
+    "declarativeNetRequestWithHostAccess",
+    "unlimitedStorage",
+    "webNavigation",
+    "webRequest"
   ],
   "background": {
     "service_worker": "background.js"
   },
   "action": {
     "default_popup": "popup/popup.html",
-    "default_title": "Blur images & videos (Alt+L)",
+    "default_title": "Blur (Alt+B) · Ad block (Alt+A)",
     "default_icon": {
       "16": "images/icon-off-16.png",
       "32": "images/icon-off-32.png",
@@ -30,9 +34,15 @@
   "commands": {
     "toggle-blur": {
       "suggested_key": {
-        "default": "Alt+L"
+        "default": "Alt+B"
       },
       "description": "Turn image/video blur on or off"
+    },
+    "toggle-adblock": {
+      "suggested_key": {
+        "default": "Alt+A"
+      },
+      "description": "Turn ad block on or off"
     }
   },
   "host_permissions": [
@@ -88,6 +98,46 @@
       "run_at": "document_start",
       "all_frames": true,
       "match_origin_as_fallback": true
+    },
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true,
+      "js": [
+        "adblock/content.js"
+      ]
+    },
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true,
+      "js": [
+        "adblock/content-main.js"
+      ],
+      "world": "MAIN"
     }
-  ]
+  ],
+  "minimum_chrome_version": "127",
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "8C13E995-8F06-4927-BEA7-6C845FB7EEBF",
+        "enabled": true,
+        "path": "adblock/rules/dnr/8C13E995-8F06-4927-BEA7-6C845FB7EEBF"
+      },
+      {
+        "id": "D4028CDD-3D39-4624-ACC7-8140F4EC3238",
+        "enabled": true,
+        "path": "adblock/rules/dnr/D4028CDD-3D39-4624-ACC7-8140F4EC3238"
+      }
+    ]
+  }
 }
