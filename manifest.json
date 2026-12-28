@@ -6,6 +6,7 @@
   "permissions": [
     "storage",
     "activeTab",
+    "contextMenus",
     "scripting",
     "declarativeNetRequestWithHostAccess",
     "unlimitedStorage",
@@ -43,6 +44,12 @@
         "default": "Alt+A"
       },
       "description": "Turn ad block on or off"
+    },
+    "toggle-element": {
+      "suggested_key": {
+        "default": "Alt+X"
+      },
+      "description": "Blur or unblur the element under the mouse"
     }
   },
   "host_permissions": [
